@@ -40,6 +40,11 @@ namespace
 		switch (power)
 		{
 		case PlayerAction::Flatten:
+			info.style = Style::PointRing;
+			info.tint = Color{ 255, 255, 0, 230 };
+			info.radius = 1.0f; // 2x2 cells starting at the cursor cell
+			break;
+
 		case PlayerAction::Raise:
 		case PlayerAction::Lower:
 			info.style = Style::PointRing;
@@ -87,6 +92,78 @@ namespace
 			info.style = Style::OrbitIcons;
 			info.tint = Color{ 0, 255, 0, 230 };
 			info.radius = 2.0f;
+			break;
+
+		case PlayerAction::Oakskin:
+			info.style = Style::OrbitIcons;
+			info.tint = Color{ 120, 90, 40, 230 };
+			info.radius = 3.5f;
+			break;
+
+		case PlayerAction::Celerity:
+			info.style = Style::OrbitIcons;
+			info.tint = Color{ 80, 220, 255, 230 };
+			info.radius = 3.5f;
+			break;
+
+		case PlayerAction::Bloodlust:
+			info.style = Style::OrbitIcons;
+			info.tint = Color{ 220, 40, 40, 230 };
+			info.radius = 3.5f;
+			break;
+
+		case PlayerAction::Cleanse:
+			info.style = Style::OrbitIcons;
+			info.tint = Color{ 230, 230, 255, 230 };
+			info.radius = 3.5f;
+			break;
+
+		case PlayerAction::Plague:
+			info.style = Style::OrbitIcons;
+			info.tint = Color{ 120, 160, 40, 230 };
+			info.radius = 3.5f;
+			break;
+
+		case PlayerAction::Hypnotize:
+			info.style = Style::OrbitIcons;
+			info.tint = Color{ 160, 80, 220, 230 };
+			info.radius = 3.5f;
+			break;
+
+		case PlayerAction::Flamering:
+			info.style = Style::OrbitIcons;
+			info.tint = Color{ 255, 80, 20, 230 };
+			info.radius = 3.5f;
+			break;
+
+		case PlayerAction::Volcano:
+			info.style = Style::OrbitIcons;
+			info.tint = Color{ 255, 60, 0, 230 };
+			info.radius = 3.5f;
+			break;
+
+		case PlayerAction::Tornado:
+			info.style = Style::PointRing;
+			info.tint = Color{ 200, 210, 230, 230 };
+			info.radius = 0.65f;
+			break;
+
+		case PlayerAction::Meteor:
+			info.style = Style::PointRing;
+			info.tint = Color{ 180, 100, 40, 230 };
+			info.radius = 0.65f;
+			break;
+
+		case PlayerAction::Hero:
+			info.style = Style::PointRing;
+			info.tint = Color{ 180, 140, 60, 230 };
+			info.radius = 0.65f;
+			break;
+
+		case PlayerAction::Armageddon:
+			info.style = Style::PointRing;
+			info.tint = Color{ 255, 0, 0, 230 };
+			info.radius = 0.65f;
 			break;
 
 		default:
@@ -257,8 +334,14 @@ bool Draw(const Camera3D& camera, PlayerAction power, Vector3 terrainHit, bool v
 	if (info.style == Style::None || !validHit || !g_Terrain)
 		return false;
 
-	const float cx = terrainHit.x;
-	const float cz = terrainHit.z;
+	float cx = terrainHit.x;
+	float cz = terrainHit.z;
+	// The 2x2 starts on the cursor cell and extends +1 in X and Z. Center the ring on that square.
+	if (power == PlayerAction::Flatten)
+	{
+		cx = static_cast<float>(static_cast<int>(terrainHit.x)) + 1.0f;
+		cz = static_cast<float>(static_cast<int>(terrainHit.z)) + 1.0f;
+	}
 
 	if (info.style == Style::OrbitIcons)
 		DrawOrbitingIcons(camera, cx, cz, info.radius, info.tint);

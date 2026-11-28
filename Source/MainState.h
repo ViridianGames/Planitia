@@ -13,6 +13,7 @@ public:
 	void Init(const std::string& configfile) override;
 	void Shutdown() override;
 	void Update() override;
+	void DrawWorld() override;
 	void Draw() override;
 	void OnEnter() override;
 	void OnExit() override;

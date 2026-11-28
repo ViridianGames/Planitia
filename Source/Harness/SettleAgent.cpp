@@ -222,6 +222,18 @@ const char* SeatActionWireName(PlayerAction action)
 	case PlayerAction::CreateBarbarian: return "create-barbarian";
 	case PlayerAction::CreateWarrior: return "create-warrior";
 	case PlayerAction::MoveGeneral: return "move-general";
+	case PlayerAction::Oakskin: return "oakskin";
+	case PlayerAction::Flamering: return "flamering";
+	case PlayerAction::Celerity: return "celerity";
+	case PlayerAction::Cleanse: return "cleanse";
+	case PlayerAction::Bloodlust: return "bloodlust";
+	case PlayerAction::Tornado: return "tornado";
+	case PlayerAction::Hypnotize: return "hypnotize";
+	case PlayerAction::Meteor: return "meteor";
+	case PlayerAction::Plague: return "plague";
+	case PlayerAction::Hero: return "hero";
+	case PlayerAction::Armageddon: return "armageddon";
+	case PlayerAction::Volcano: return "volcano";
 	default: return "none";
 	}
 }

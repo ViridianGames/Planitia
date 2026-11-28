@@ -23,6 +23,10 @@ namespace
 	constexpr int kMaxWalkersManor = 10;
 	constexpr int kMaxPopulation = 100;
 	constexpr float kArriveDist = 0.12f;
+	constexpr float kBuffRadius = 3.5f;
+	constexpr int kTicks30s = 30 * 1000 / 33;
+	constexpr int kTicks15s = 15 * 1000 / 33;
+	constexpr int kTicks8s = 8 * 1000 / 33;
 
 	// Keep ground-moving units slightly inside the heightfield so GetHeight stays valid.
 	// (Air knockback may still leave the map later - that kills the unit.)
@@ -70,6 +74,7 @@ void GameSim::Reset()
 	m_TickAccumulator = 0.0f;
 	m_Started = false;
 	m_MatchOver = false;
+	m_ArmageddonUnleashed = false;
 	m_WinnerSlot = -1;
 }
 
@@ -153,7 +158,7 @@ int GameSim::CountTeamSurvivors(int team) const
 		(void)id;
 		if (!unit.IsAlive() || unit.m_Team != team)
 			continue;
-		if (unit.IsWalker() || unit.IsMilitary())
+		if (unit.IsWalker() || unit.IsMilitary() || unit.m_Type == UnitType::Hero)
 			++n;
 	}
 	return n;
@@ -251,8 +256,54 @@ int GameSim::SpawnUnit(UnitType type, int team, float x, float z)
 		unit.m_LifetimeTicks = 45; // ~1.5s
 		unit.m_AttackPower = 5.0f; // one-shot chip damage (see UpdateFxUnit)
 		break;
+	case UnitType::Flamering:
+		unit.m_Speed = 0.0f;
+		unit.m_HitPoints = unit.m_MaxHitPoints = 1.0f;
+		unit.m_LifetimeTicks = kTicks8s;
+		unit.m_AttackPower = 3.0f;
+		break;
+	case UnitType::Volcano:
+		unit.m_Speed = 0.0f;
+		unit.m_HitPoints = unit.m_MaxHitPoints = 1.0f;
+		unit.m_LifetimeTicks = 4 * 1000 / 33;
+		unit.m_AttackPower = 6.0f;
+		break;
+	case UnitType::Tornado:
+		unit.m_Speed = 2.2f;
+		unit.m_HitPoints = unit.m_MaxHitPoints = 1.0f;
+		unit.m_LifetimeTicks = kTicks30s;
+		unit.m_AttackPower = 4.0f;
+		break;
+	case UnitType::Meteor:
+		unit.m_Speed = 0.0f;
+		unit.m_HitPoints = unit.m_MaxHitPoints = 1.0f;
+		unit.m_LifetimeTicks = kTicks8s;
+		unit.m_AttackPower = 16.0f;
+		break;
+	case UnitType::Hero:
+		unit.m_Speed = 1.35f;
+		unit.m_HitPoints = unit.m_MaxHitPoints = 90.0f;
+		unit.m_AttackPower = 8.0f;
+		unit.m_AttackRange = 1.6f;
+		break;
 	default:
 		break;
+	}
+
+	if (type == UnitType::Archer)
+	{
+		unit.m_AttackPower = 3.0f;
+		unit.m_AttackRange = 6.0f;
+	}
+	else if (type == UnitType::Warrior)
+	{
+		unit.m_AttackPower = 5.0f;
+		unit.m_AttackRange = 1.25f;
+	}
+	else if (type == UnitType::Barbarian)
+	{
+		unit.m_AttackPower = 4.0f;
+		unit.m_AttackRange = 1.25f;
 	}
 
 	const int id = unit.m_Id;
@@ -788,7 +839,19 @@ void GameSim::MoveToward(Unit& unit, float tickDt)
 		return;
 	}
 
-	const float step = unit.m_Speed * tickDt;
+	float speed = unit.m_Speed;
+	if (unit.m_CelerityTicks > 0)
+		speed *= 1.25f;
+	if (unit.m_PlagueTicks > 0)
+		speed *= 0.45f;
+	if (g_Terrain)
+	{
+		const int groundType = g_Terrain->GetTerrainType(
+			static_cast<int>(unit.m_Pos.x), static_cast<int>(unit.m_Pos.z));
+		if (groundType == TT_SWAMP)
+			speed *= 0.55f;
+	}
+	const float step = speed * tickDt;
 	if (step >= dist)
 	{
 		unit.m_Pos.x = unit.m_Target.x;
@@ -815,6 +878,14 @@ void GameSim::UpdateWalker(Unit& unit, float tickDt)
 	{
 		// Orphaned walker dies with their village.
 		DestroyUnit(unit.m_Id);
+		return;
+	}
+
+	// Charmed walkers stand still. They keep their village id so the house
+	// does not empty, and they stop feeding that house until the charm ends.
+	if (unit.m_HypnotizeTicks > 0)
+	{
+		unit.m_Pos.y = GroundY(unit.m_Pos.x, unit.m_Pos.z);
 		return;
 	}
 
@@ -1246,6 +1317,40 @@ void GameSim::UpdateFxUnit(Unit& unit, float tickDt)
 			TossWalkersInRadius(unit.m_Pos.x, unit.m_Pos.z, kQuakeRadius);
 		}
 	}
+	else if (unit.m_Type == UnitType::Flamering)
+	{
+		// Stationary ring. Burns every unit inside, friend or foe.
+		if ((unit.m_LifetimeTicks % 5) == 0)
+			DamageAllInRadius(unit.m_Pos.x, unit.m_Pos.z, kBuffRadius, unit.m_AttackPower, &unit);
+	}
+	else if (unit.m_Type == UnitType::Volcano)
+	{
+		if ((unit.m_LifetimeTicks % 15) == 0)
+		{
+			DamageAllInRadius(unit.m_Pos.x, unit.m_Pos.z, kBuffRadius, unit.m_AttackPower, &unit);
+			DestroyVillagesInRadius(unit.m_Pos.x, unit.m_Pos.z, kBuffRadius);
+		}
+	}
+	else if (unit.m_Type == UnitType::Tornado)
+	{
+		if (!unit.m_HasTarget || unit.m_State != UnitState::Move)
+		{
+			float tx = unit.m_Pos.x + (g_vitalRNG ? g_vitalRNG->RandomRangeFloat(-4.0f, 4.0f) : 1.0f);
+			float tz = unit.m_Pos.z + (g_vitalRNG ? g_vitalRNG->RandomRangeFloat(-4.0f, 4.0f) : 1.0f);
+			ClampToMap(tx, tz);
+			unit.m_Target = { tx, GroundY(tx, tz), tz };
+			unit.m_HasTarget = true;
+			unit.m_State = UnitState::Move;
+		}
+		MoveToward(unit, tickDt);
+		if ((unit.m_LifetimeTicks % 2) == 0)
+			TossUnitsInRadius(unit.m_Pos.x, unit.m_Pos.z, 2.5f);
+		if ((unit.m_LifetimeTicks % 8) == 0)
+		{
+			DamageAllInRadius(unit.m_Pos.x, unit.m_Pos.z, 2.2f, unit.m_AttackPower, &unit);
+			DestroyVillagesInRadius(unit.m_Pos.x, unit.m_Pos.z, 1.8f);
+		}
+	}
 }
 
 void GameSim::JiggleTerrainInRadius(float x, float z, float radius)
@@ -1416,13 +1521,33 @@ void GameSim::ApplyAirPhysics(Unit& unit, float tickDt)
 
 void GameSim::UpdateUnit(Unit& unit, float tickDt)
 {
+	TickStatus(unit);
+	if (!unit.IsAlive())
+		return;
+
 	if (unit.m_AttackCooldown > 0.0f)
 		unit.m_AttackCooldown = std::max(0.0f, unit.m_AttackCooldown - tickDt);
+
+	if (unit.m_Type == UnitType::Meteor)
+	{
+		UpdateMeteor(unit, tickDt);
+		return;
+	}
 
 	// Airborne units (earthquake toss) - don't snap to ground until they land.
 	if (unit.IsAirborne() || unit.m_Pos.y > GroundY(unit.m_Pos.x, unit.m_Pos.z) + 0.05f)
 	{
 		ApplyAirPhysics(unit, tickDt);
+		return;
+	}
+
+	const bool autoFight = unit.m_Type == UnitType::Hero
+		|| unit.m_Armageddon
+		|| (m_ArmageddonUnleashed && unit.IsMilitary())
+		|| (unit.IsMilitary() && unit.m_HypnotizeTicks > 0 && unit.m_Type != UnitType::General);
+	if (autoFight)
+	{
+		UpdateFighter(unit, tickDt);
 		return;
 	}
 
@@ -1437,6 +1562,9 @@ void GameSim::UpdateUnit(Unit& unit, float tickDt)
 	case UnitType::Lightning:
 	case UnitType::Flamestrike:
 	case UnitType::Earthquake:
+	case UnitType::Flamering:
+	case UnitType::Volcano:
+	case UnitType::Tornado:
 		UpdateFxUnit(unit, tickDt);
 		break;
 	default:
@@ -1501,6 +1629,41 @@ void GameSim::DrawUnits(const Camera3D& camera) const
 			// Terrain-only effect — no brown placeholder block.
 			continue;
 		}
+		else if (unit.m_Type == UnitType::Flamering)
+		{
+			color = Color{ 255, 90, 20, 200 };
+			h = 1.4f;
+			w = 3.2f;
+		}
+		else if (unit.m_Type == UnitType::Volcano)
+		{
+			color = Color{ 180, 40, 10, 230 };
+			h = 2.4f;
+			w = 1.4f;
+		}
+		else if (unit.m_Type == UnitType::Tornado)
+		{
+			color = Color{ 200, 210, 220, 180 };
+			h = 3.2f;
+			w = 0.7f;
+		}
+		else if (unit.m_Type == UnitType::Meteor)
+		{
+			color = Color{ 90, 80, 70, 255 };
+			h = 0.8f;
+			w = 0.8f;
+		}
+		else if (unit.m_Type == UnitType::Hero)
+		{
+			h = 2.3f;
+			w = 1.05f;
+			color = Color{
+				static_cast<unsigned char>(std::min(255, color.r / 2 + 80)),
+				static_cast<unsigned char>(std::min(255, color.g / 2 + 40)),
+				static_cast<unsigned char>(std::min(255, color.b / 2 + 20)),
+				255
+			};
+		}
 		else if (unit.m_Type == UnitType::General)
 		{
 			// Distinct from walkers: taller + brighter.
@@ -1524,7 +1687,7 @@ void GameSim::DrawUnits(const Camera3D& camera) const
 		Vector3 p = unit.m_Pos;
 		p.y += h * 0.5f;
 		DrawCube(p, w, h, w, color);
-		DrawCubeWires(p, w, h, w, BLACK);
+		DrawCubeWires(p, w, h, w, unit.m_Armageddon ? Color{ 255, 40, 40, 255 } : BLACK);
 
 		DrawCube(Vector3{ unit.m_Pos.x, unit.m_Pos.y + 0.02f, unit.m_Pos.z }, w * 1.2f, 0.02f, w * 0.8f,
 			Color{ 0, 0, 0, 80 });
@@ -1603,23 +1766,69 @@ bool GameSim::ChargeMana(Player& player, PlayerAction action)
 	return true;
 }
 
+void GameSim::ApplyDamage(Unit& target, float damage, const Unit* attacker)
+{
+	if (!target.IsAlive() || target.IsFx() || damage <= 0.0f)
+		return;
+	// The Hero shrugs off Oakskin and Bloodlust, both as attacker and as target.
+	const bool attackerIsHero = attacker && attacker->m_Type == UnitType::Hero;
+	const bool targetIsHero = target.m_Type == UnitType::Hero;
+	if (attacker && !attackerIsHero && attacker->m_BloodlustTicks > 0)
+		damage *= 1.25f;
+	if (!targetIsHero && target.m_OakskinTicks > 0)
+		damage *= 0.75f;
+	target.m_HitPoints -= damage;
+	if (target.m_HitPoints <= 0.0f)
+		DestroyUnit(target.m_Id);
+}
+
 void GameSim::DamageEnemiesInRadius(int casterTeam, float x, float z, float radius, float damage)
 {
 	const float r2 = radius * radius;
-	for (auto& [id, unit] : m_Units)
+	std::vector<int> ids;
+	for (const auto& [id, unit] : m_Units)
 	{
-		(void)id;
-		if (!unit.IsAlive() || unit.IsFx() || unit.IsVillage())
+		(void)unit;
+		ids.push_back(id);
+	}
+	std::sort(ids.begin(), ids.end());
+	for (int id : ids)
+	{
+		Unit* unit = GetUnit(id);
+		if (!unit || !unit->IsAlive() || unit->IsFx() || unit->IsVillage())
 			continue;
-		if (unit.m_Team == casterTeam)
+		if (unit->m_Team == casterTeam)
 			continue;
-		const float dx = unit.m_Pos.x - x;
-		const float dz = unit.m_Pos.z - z;
+		const float dx = unit->m_Pos.x - x;
+		const float dz = unit->m_Pos.z - z;
 		if (dx * dx + dz * dz > r2)
 			continue;
-		unit.m_HitPoints -= damage;
-		if (unit.m_HitPoints <= 0.0f)
-			DestroyUnit(unit.m_Id);
+		ApplyDamage(*unit, damage, nullptr);
+	}
+}
+
+void GameSim::DamageAllInRadius(float x, float z, float radius, float damage, const Unit* attacker)
+{
+	const float r2 = radius * radius;
+	std::vector<int> ids;
+	for (const auto& [id, unit] : m_Units)
+	{
+		(void)unit;
+		ids.push_back(id);
+	}
+	std::sort(ids.begin(), ids.end());
+	for (int id : ids)
+	{
+		Unit* unit = GetUnit(id);
+		if (!unit || !unit->IsAlive() || unit->IsFx())
+			continue;
+		if (attacker && unit->m_Id == attacker->m_Id)
+			continue;
+		const float dx = unit->m_Pos.x - x;
+		const float dz = unit->m_Pos.z - z;
+		if (dx * dx + dz * dz > r2)
+			continue;
+		ApplyDamage(*unit, damage, attacker);
 	}
 }
 
@@ -1664,12 +1873,325 @@ void GameSim::ScatterUnitsInRadius(float x, float z, float radius, float strengt
 	}
 }
 
+void GameSim::TossUnitsInRadius(float x, float z, float radius)
+{
+	const float r2 = radius * radius;
+	std::vector<int> ids;
+	for (const auto& [id, unit] : m_Units)
+	{
+		(void)unit;
+		ids.push_back(id);
+	}
+	std::sort(ids.begin(), ids.end());
+	for (int id : ids)
+	{
+		Unit* unit = GetUnit(id);
+		if (!unit || !unit->IsAlive() || unit->IsFx() || unit->IsVillage())
+			continue;
+		if (unit->IsAirborne())
+			continue;
+		const float dx = unit->m_Pos.x - x;
+		const float dz = unit->m_Pos.z - z;
+		if (dx * dx + dz * dz > r2)
+			continue;
+		unit->m_VelY = g_vitalRNG
+			? static_cast<float>(g_vitalRNG->Random(900)) / 1000.0f + 0.25f
+			: 0.6f;
+		unit->m_HasTarget = false;
+		if (!unit->IsWalker())
+			unit->m_State = UnitState::Idle;
+	}
+}
+
+void GameSim::DestroyVillagesInRadius(float x, float z, float radius)
+{
+	const float r2 = radius * radius;
+	std::vector<int> ids;
+	for (const auto& [id, unit] : m_Units)
+	{
+		(void)unit;
+		ids.push_back(id);
+	}
+	std::sort(ids.begin(), ids.end());
+	for (int id : ids)
+	{
+		Unit* unit = GetUnit(id);
+		if (!unit || !unit->IsAlive() || !unit->IsVillage())
+			continue;
+		const float dx = unit->m_Pos.x - x;
+		const float dz = unit->m_Pos.z - z;
+		if (dx * dx + dz * dz > r2)
+			continue;
+		DestroyUnit(unit->m_Id);
+	}
+}
+
+void GameSim::MoveArmyMembership(Unit& unit, int newTeam)
+{
+	if (unit.m_Team == newTeam)
+		return;
+	if (unit.IsMilitary() && !unit.m_Armageddon
+		&& unit.m_Team >= 0 && unit.m_Team < kMaxPlayers)
+	{
+		auto& army = m_Players[unit.m_Team].m_ArmyIds;
+		army.erase(std::remove(army.begin(), army.end(), unit.m_Id), army.end());
+	}
+	unit.m_Team = newTeam;
+	if (unit.IsMilitary() && !unit.m_Armageddon
+		&& newTeam >= 0 && newTeam < kMaxPlayers)
+		m_Players[newTeam].m_ArmyIds.push_back(unit.m_Id);
+}
+
+void GameSim::EndHypnotize(Unit& unit)
+{
+	unit.m_HypnotizeTicks = 0;
+	const int home = unit.m_HomeTeam;
+	unit.m_HomeTeam = -1;
+	if (home >= 0 && home < kMaxPlayers && unit.IsAlive())
+		MoveArmyMembership(unit, home);
+}
+
+void GameSim::TickStatus(Unit& unit)
+{
+	if (unit.m_OakskinTicks > 0)
+		--unit.m_OakskinTicks;
+	if (unit.m_CelerityTicks > 0)
+		--unit.m_CelerityTicks;
+	if (unit.m_BloodlustTicks > 0)
+		--unit.m_BloodlustTicks;
+	if (unit.m_PlagueTicks > 0)
+	{
+		--unit.m_PlagueTicks;
+		if ((m_Tick % 10) == 0)
+			ApplyDamage(unit, 1.0f, nullptr);
+	}
+	if (!unit.IsAlive())
+		return;
+	if (unit.m_HypnotizeTicks > 0)
+	{
+		--unit.m_HypnotizeTicks;
+		if (unit.m_HypnotizeTicks == 0)
+			EndHypnotize(unit);
+	}
+}
+
+void GameSim::UpdateFighter(Unit& unit, float tickDt)
+{
+	int targetId = -1;
+	float best = 1.0e9f;
+	std::vector<int> ids;
+	for (const auto& [id, other] : m_Units)
+	{
+		(void)other;
+		ids.push_back(id);
+	}
+	std::sort(ids.begin(), ids.end());
+	for (int id : ids)
+	{
+		const Unit* other = GetUnit(id);
+		if (!other || id == unit.m_Id || !other->IsAlive() || other->IsFx())
+			continue;
+		// Nearest enemy follower. Houses and allies are not targets (Hero still razes houses).
+		if (other->m_Team == unit.m_Team)
+			continue;
+		if (other->IsVillage() && unit.m_Type != UnitType::Hero)
+			continue;
+		const float dx = other->m_Pos.x - unit.m_Pos.x;
+		const float dz = other->m_Pos.z - unit.m_Pos.z;
+		const float d2 = dx * dx + dz * dz;
+		if (targetId < 0 || d2 < best || (d2 == best && id < targetId))
+		{
+			best = d2;
+			targetId = id;
+		}
+	}
+
+	Unit* target = (targetId >= 0) ? GetUnit(targetId) : nullptr;
+	if (!target)
+	{
+		unit.m_HasTarget = false;
+		unit.m_Pos.y = GroundY(unit.m_Pos.x, unit.m_Pos.z);
+		return;
+	}
+
+	const float dist = std::sqrt(best);
+	if (dist <= unit.m_AttackRange)
+	{
+		unit.m_HasTarget = false;
+		unit.m_Pos.y = GroundY(unit.m_Pos.x, unit.m_Pos.z);
+		if (unit.m_AttackCooldown <= 0.0f)
+		{
+			ApplyDamage(*target, unit.m_AttackPower, &unit);
+			float cooldown = 0.8f;
+			if (unit.m_Type == UnitType::Archer)
+				cooldown = 1.1f;
+			else if (unit.m_Type == UnitType::Barbarian)
+				cooldown = 0.5f;
+			else if (unit.m_Type == UnitType::Hero)
+				cooldown = 0.7f;
+			if (unit.m_CelerityTicks > 0)
+				cooldown /= 1.25f;
+			unit.m_AttackCooldown = cooldown;
+		}
+		return;
+	}
+
+	unit.m_Target = target->m_Pos;
+	unit.m_HasTarget = true;
+	unit.m_State = UnitState::Move;
+	MoveToward(unit, tickDt);
+}
+
+void GameSim::UpdateMeteor(Unit& unit, float tickDt)
+{
+	(void)tickDt;
+	if (unit.m_LifetimeTicks > 0)
+		--unit.m_LifetimeTicks;
+	if (unit.m_LifetimeTicks <= 0)
+	{
+		DestroyUnit(unit.m_Id);
+		return;
+	}
+
+	const float ground = GroundY(unit.m_Pos.x, unit.m_Pos.z);
+	if (unit.m_JobTimer == 0)
+	{
+		ApplyAirPhysics(unit, tickDt);
+		if (unit.m_Pos.y <= ground + 0.05f && unit.m_VelY == 0.0f)
+		{
+			DamageAllInRadius(unit.m_Pos.x, unit.m_Pos.z, 2.8f, unit.m_AttackPower, &unit);
+			TossUnitsInRadius(unit.m_Pos.x, unit.m_Pos.z, 2.8f);
+			unit.m_JobTimer = 1;
+			const float ang = g_vitalRNG
+				? static_cast<float>(g_vitalRNG->Random(628)) / 100.0f
+				: 0.7f;
+			unit.m_VelX = std::cos(ang) * 0.28f;
+			unit.m_VelZ = std::sin(ang) * 0.28f;
+		}
+		return;
+	}
+
+	unit.m_Pos.x += unit.m_VelX;
+	unit.m_Pos.z += unit.m_VelZ;
+	ClampToMap(unit.m_Pos.x, unit.m_Pos.z);
+	unit.m_Pos.y = GroundY(unit.m_Pos.x, unit.m_Pos.z);
+	if ((unit.m_LifetimeTicks % 3) == 0)
+		DamageAllInRadius(unit.m_Pos.x, unit.m_Pos.z, 1.3f, 2.0f, &unit);
+	unit.m_VelX *= 0.92f;
+	unit.m_VelZ *= 0.92f;
+	if (unit.m_VelX * unit.m_VelX + unit.m_VelZ * unit.m_VelZ < 0.0004f)
+		DestroyUnit(unit.m_Id);
+}
+
 int GameSim::SpawnFx(UnitType type, int team, float x, float z, int lifeTicks)
 {
 	const int id = SpawnUnit(type, team, x, z);
 	if (Unit* fx = GetUnit(id))
 		fx->m_LifetimeTicks = lifeTicks;
 	return id;
+}
+
+bool GameSim::TrySpawnHero(int playerSlot, float x, float z)
+{
+	if (playerSlot < 0 || playerSlot >= kMaxPlayers)
+		return false;
+	Player& player = m_Players[playerSlot];
+	if (!CanAfford(player, PlayerAction::Hero))
+		return false;
+
+	int walkerId = -1;
+	float best = kBuffRadius * kBuffRadius;
+	std::vector<int> ids;
+	for (const auto& [id, unit] : m_Units)
+	{
+		(void)unit;
+		ids.push_back(id);
+	}
+	std::sort(ids.begin(), ids.end());
+	for (int id : ids)
+	{
+		const Unit* unit = GetUnit(id);
+		if (!unit || !unit->IsAlive() || !unit->IsWalker() || unit->m_Team != playerSlot)
+			continue;
+		const float dx = unit->m_Pos.x - x;
+		const float dz = unit->m_Pos.z - z;
+		const float d2 = dx * dx + dz * dz;
+		if (d2 <= best)
+		{
+			best = d2;
+			walkerId = id;
+		}
+	}
+	if (walkerId < 0)
+		return false;
+
+	const Unit* walker = GetUnit(walkerId);
+	const float hx = walker ? walker->m_Pos.x : x;
+	const float hz = walker ? walker->m_Pos.z : z;
+	DestroyUnit(walkerId);
+	if (!ChargeMana(player, PlayerAction::Hero))
+		return false;
+
+	const int id = SpawnUnit(UnitType::Hero, playerSlot, hx, hz);
+	if (Unit* hero = GetUnit(id))
+		hero->m_Pos.y = GroundY(hx, hz);
+	return true;
+}
+
+bool GameSim::TryArmageddon(int playerSlot)
+{
+	if (playerSlot < 0 || playerSlot >= kMaxPlayers)
+		return false;
+	Player& player = m_Players[playerSlot];
+	if (!CanAfford(player, PlayerAction::Armageddon))
+		return false;
+
+	std::vector<int> walkers;
+	for (const auto& [id, unit] : m_Units)
+	{
+		if (unit.IsAlive() && unit.IsWalker())
+			walkers.push_back(id);
+	}
+	std::sort(walkers.begin(), walkers.end());
+	if (walkers.empty())
+		return false;
+	if (!ChargeMana(player, PlayerAction::Armageddon))
+		return false;
+
+	for (int walkerId : walkers)
+	{
+		Unit* walker = GetUnit(walkerId);
+		if (!walker || !walker->IsAlive())
+			continue;
+		const int team = walker->m_Team;
+		const float wx = walker->m_Pos.x;
+		const float wz = walker->m_Pos.z;
+		DestroyUnit(walkerId);
+
+		int roll = 0;
+		if (g_vitalRNG)
+			roll = static_cast<int>(g_vitalRNG->Random(3));
+		UnitType type = UnitType::Warrior;
+		if (roll == 0)
+			type = UnitType::Archer;
+		else if (roll == 2)
+			type = UnitType::Barbarian;
+
+		const int id = SpawnUnit(type, team, wx, wz);
+		if (Unit* born = GetUnit(id))
+		{
+			born->m_Armageddon = true;
+			born->m_MasterId = -1;
+			born->m_VillageId = -1;
+			if (team >= 0 && team < kMaxPlayers)
+			{
+				auto& army = m_Players[team].m_ArmyIds;
+				army.erase(std::remove(army.begin(), army.end(), id), army.end());
+			}
+		}
+	}
+	m_ArmageddonUnleashed = true;
+	return true;
 }
 
 bool GameSim::TryCast(PlayerAction action, int playerSlot, int cellX, int cellZ)
@@ -1780,6 +2302,244 @@ bool GameSim::TryCast(PlayerAction action, int playerSlot, int cellX, int cellZ)
 			return false;
 		HealFriendliesInRadius(playerSlot, wx, wz, 3.5f, 8.0f);
 		return true;
+
+	case PlayerAction::Oakskin:
+	case PlayerAction::Celerity:
+	case PlayerAction::Bloodlust:
+	{
+		const int ticks = (action == PlayerAction::Celerity) ? kTicks15s : kTicks30s;
+		bool hit = false;
+		std::vector<int> ids;
+		for (const auto& [id, unit] : m_Units)
+		{
+			(void)unit;
+			ids.push_back(id);
+		}
+		std::sort(ids.begin(), ids.end());
+		for (int id : ids)
+		{
+			Unit* unit = GetUnit(id);
+			if (!unit || !unit->IsAlive() || unit->IsFx() || unit->IsVillage())
+				continue;
+			if (unit->m_Team != playerSlot)
+				continue;
+			if (unit->m_Type == UnitType::Hero
+				&& (action == PlayerAction::Oakskin || action == PlayerAction::Bloodlust))
+				continue;
+			const float dx = unit->m_Pos.x - wx;
+			const float dz = unit->m_Pos.z - wz;
+			if (dx * dx + dz * dz > kBuffRadius * kBuffRadius)
+				continue;
+			if (action == PlayerAction::Oakskin)
+				unit->m_OakskinTicks = ticks;
+			else if (action == PlayerAction::Celerity)
+				unit->m_CelerityTicks = ticks;
+			else
+				unit->m_BloodlustTicks = ticks;
+			hit = true;
+		}
+		if (!hit)
+			return false;
+		return ChargeMana(player, action);
+	}
+
+	case PlayerAction::Cleanse:
+	{
+		bool hit = false;
+		std::vector<int> ids;
+		for (const auto& [id, unit] : m_Units)
+		{
+			(void)unit;
+			ids.push_back(id);
+		}
+		std::sort(ids.begin(), ids.end());
+		for (int id : ids)
+		{
+			Unit* unit = GetUnit(id);
+			if (!unit || !unit->IsAlive() || unit->IsFx() || unit->IsVillage())
+				continue;
+			const float dx = unit->m_Pos.x - wx;
+			const float dz = unit->m_Pos.z - wz;
+			if (dx * dx + dz * dz > kBuffRadius * kBuffRadius)
+				continue;
+			if (unit->m_Team == playerSlot)
+			{
+				if (unit->m_PlagueTicks > 0)
+				{
+					unit->m_PlagueTicks = 0;
+					hit = true;
+				}
+			}
+			else
+			{
+				if (unit->m_OakskinTicks > 0 || unit->m_CelerityTicks > 0
+					|| unit->m_BloodlustTicks > 0 || unit->m_HypnotizeTicks > 0)
+					hit = true;
+				unit->m_OakskinTicks = 0;
+				unit->m_CelerityTicks = 0;
+				unit->m_BloodlustTicks = 0;
+				if (unit->m_HypnotizeTicks > 0)
+					EndHypnotize(*unit);
+			}
+		}
+		if (!hit)
+			return false;
+		return ChargeMana(player, action);
+	}
+
+	case PlayerAction::Plague:
+	{
+		bool hit = false;
+		std::vector<int> ids;
+		for (const auto& [id, unit] : m_Units)
+		{
+			(void)unit;
+			ids.push_back(id);
+		}
+		std::sort(ids.begin(), ids.end());
+		for (int id : ids)
+		{
+			Unit* unit = GetUnit(id);
+			if (!unit || !unit->IsAlive() || unit->IsFx() || unit->IsVillage())
+				continue;
+			if (unit->m_Team == playerSlot)
+				continue;
+			const float dx = unit->m_Pos.x - wx;
+			const float dz = unit->m_Pos.z - wz;
+			if (dx * dx + dz * dz > kBuffRadius * kBuffRadius)
+				continue;
+			unit->m_PlagueTicks = kTicks15s;
+			hit = true;
+		}
+		if (!hit)
+			return false;
+		return ChargeMana(player, action);
+	}
+
+	case PlayerAction::Hypnotize:
+	{
+		if (CountTeamPopulation(playerSlot) >= 100)
+			return false;
+		std::vector<int> ids;
+		for (const auto& [id, unit] : m_Units)
+		{
+			(void)unit;
+			ids.push_back(id);
+		}
+		std::sort(ids.begin(), ids.end());
+		std::vector<int> victims;
+		for (int id : ids)
+		{
+			Unit* unit = GetUnit(id);
+			if (!unit || !unit->IsAlive() || unit->IsFx() || unit->IsVillage())
+				continue;
+			if (unit->m_Type == UnitType::General)
+				continue;
+			if (unit->m_Team == playerSlot)
+				continue;
+			if (!unit->IsWalker() && !unit->IsMilitary() && unit->m_Type != UnitType::Hero)
+				continue;
+			const float dx = unit->m_Pos.x - wx;
+			const float dz = unit->m_Pos.z - wz;
+			if (dx * dx + dz * dz > kBuffRadius * kBuffRadius)
+				continue;
+			victims.push_back(id);
+		}
+		bool hit = false;
+		for (int id : victims)
+		{
+			if (g_vitalRNG && g_vitalRNG->Random(100) >= 50)
+				continue;
+			if (!g_vitalRNG && (id & 1))
+				continue;
+			Unit* unit = GetUnit(id);
+			if (!unit || !unit->IsAlive())
+				continue;
+			if (unit->m_HypnotizeTicks <= 0)
+				unit->m_HomeTeam = unit->m_Team;
+			MoveArmyMembership(*unit, playerSlot);
+			// Charmed soldiers fight on their own. They are not the caster's army.
+			if (playerSlot >= 0 && playerSlot < kMaxPlayers)
+			{
+				auto& army = m_Players[playerSlot].m_ArmyIds;
+				army.erase(std::remove(army.begin(), army.end(), unit->m_Id), army.end());
+			}
+			int seconds = 20;
+			if (g_vitalRNG)
+				seconds = 10 + static_cast<int>(g_vitalRNG->Random(21));
+			unit->m_HypnotizeTicks = seconds * 1000 / 33;
+			hit = true;
+		}
+		if (!hit)
+			return false;
+		return ChargeMana(player, action);
+	}
+
+	case PlayerAction::Flamering:
+		if (!ChargeMana(player, action))
+			return false;
+		SpawnFx(UnitType::Flamering, playerSlot, wx, wz, kTicks8s);
+		return true;
+
+	case PlayerAction::Volcano:
+	{
+		if (!ChargeMana(player, action))
+			return false;
+		if (g_Terrain)
+		{
+			for (int i = cellX - 2; i <= cellX + 2; ++i)
+			{
+				for (int j = cellZ - 2; j <= cellZ + 2; ++j)
+				{
+					const int existing = g_Terrain->GetTerrainType(i, j);
+					if (existing == TT_WATER || existing == TT_SAND || existing == TT_BEACH)
+						continue;
+					g_Terrain->SetTerrainType(i, j, TT_LAVA);
+				}
+			}
+			for (int i = cellX; i <= cellX + 1; ++i)
+			{
+				for (int j = cellZ; j <= cellZ + 1; ++j)
+				{
+					if (i <= 0 || j <= 0 || i >= g_Terrain->m_CellWidth || j >= g_Terrain->m_CellHeight)
+						continue;
+					const float h = std::min(8.0f, g_Terrain->GetValue(i, j) + 1.2f);
+					g_Terrain->SetValue(i, j, h);
+				}
+			}
+			g_Terrain->MarkMeshDirty();
+		}
+		DestroyVillagesInRadius(wx, wz, kBuffRadius);
+		DamageAllInRadius(wx, wz, kBuffRadius, 12.0f, nullptr);
+		SpawnFx(UnitType::Volcano, playerSlot, wx, wz, 4 * 1000 / 33);
+		return true;
+	}
+
+	case PlayerAction::Tornado:
+		if (!ChargeMana(player, action))
+			return false;
+		SpawnFx(UnitType::Tornado, playerSlot, wx, wz, kTicks30s);
+		return true;
+
+	case PlayerAction::Meteor:
+	{
+		if (!ChargeMana(player, action))
+			return false;
+		const int id = SpawnFx(UnitType::Meteor, playerSlot, wx, wz, kTicks8s);
+		if (Unit* meteor = GetUnit(id))
+		{
+			meteor->m_Pos.y = GroundY(wx, wz) + 16.0f;
+			meteor->m_VelY = -0.05f;
+			meteor->m_JobTimer = 0;
+		}
+		return true;
+	}
+
+	case PlayerAction::Hero:
+		return TrySpawnHero(playerSlot, wx, wz);
+
+	case PlayerAction::Armageddon:
+		return TryArmageddon(playerSlot);
 
 	case PlayerAction::MoveGeneral:
 		return TryMoveGeneral(playerSlot, cellX, cellZ);
@@ -1925,7 +2685,7 @@ bool GameSim::TryCreateMilitary(UnitType type, int playerSlot)
 	if (playerSlot < 0 || playerSlot >= kMaxPlayers)
 		return false;
 	Player& player = m_Players[playerSlot];
-	if (!player.m_Active || player.m_Eliminated)
+	if (!player.m_Active || player.m_Eliminated || m_ArmageddonUnleashed)
 		return false;
 	if (type != UnitType::Archer && type != UnitType::Warrior && type != UnitType::Barbarian)
 		return false;
@@ -1937,7 +2697,7 @@ bool GameSim::TryMoveGeneral(int playerSlot, int cellX, int cellZ)
 	if (playerSlot < 0 || playerSlot >= kMaxPlayers)
 		return false;
 	Player& player = m_Players[playerSlot];
-	if (!player.m_Active || player.m_Eliminated || player.m_GeneralId < 0)
+	if (!player.m_Active || player.m_Eliminated || m_ArmageddonUnleashed || player.m_GeneralId < 0)
 		return false;
 	Unit* general = GetUnit(player.m_GeneralId);
 	if (!general || !general->IsAlive())

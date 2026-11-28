@@ -40,6 +40,7 @@ public:
 	virtual void Shutdown();
 	virtual void Update();
 	virtual void Draw();
+	void DrawWorld();
 
 	void RegisterState(int id, State* state, std::string name = "NO NAME");
 	void MakeStateTransition(int newstate);

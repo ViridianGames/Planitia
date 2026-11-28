@@ -18,8 +18,8 @@ using namespace std;
 
 namespace
 {
-	// Local GetScreenToWorldRayEx - Planitia's bundled raylib only has GetMouseRay
-	// (which uses window size, wrong for the virtual render target).
+	// Local GetScreenToWorldRayEx. Planitia's bundled raylib only has GetMouseRay,
+	// which does not take an explicit view size or the game's near/far.
 	Ray ScreenToWorldRayEx(Vector2 position, Camera camera, int width, int height)
 	{
 		Ray ray{};
@@ -310,12 +310,18 @@ Vector2 GetScaledMousePosition()
 	return mouse;
 }
 
+void GetWorldViewSize(int& width, int& height)
+{
+	// BeginMode3D's viewport is the window framebuffer, not the 480x270 UI target.
+	width = std::max(GetScreenWidth(), 1);
+	height = std::max(GetScreenHeight(), 1);
+}
+
 Ray GetTerrainMouseRay(const Camera3D& camera)
 {
-	// Unproject in full virtual-render pixel space so the ray matches BeginMode3D's
-	// projection (built from the render-target framebuffer aspect).
-	const Vector2 mouse = GetScaledMousePosition();
-	const int width = g_Engine ? static_cast<int>(g_Engine->m_RenderWidth) : GetScreenWidth();
-	const int height = g_Engine ? static_cast<int>(g_Engine->m_RenderHeight) : GetScreenHeight();
-	return ScreenToWorldRayEx(mouse, camera, width, height);
+	// Window pixels, same size DrawWorld uses for the projection. HUD hits stay scaled.
+	int width = 0;
+	int height = 1;
+	GetWorldViewSize(width, height);
+	return ScreenToWorldRayEx(GetMousePosition(), camera, width, height);
 }

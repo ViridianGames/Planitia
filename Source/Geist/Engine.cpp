@@ -141,36 +141,49 @@ void Engine::Update()
 
 void Engine::Draw()
 {
+	BeginDrawing();
+	ClearBackground(BLACK);
+
+	// World pass fills the window. UI stays on the virtual target below.
+	g_StateMachine->DrawWorld();
+
 	if (m_useVirtualResolution)
 	{
 		BeginTextureMode(m_renderTarget);
-		ClearBackground(BLACK);
+		ClearBackground(BLANK);
+		// Straight-alpha draws into a cleared target store premultiplied RGB
+		// and real coverage only if alpha uses ONE, ONE_MINUS_SRC_ALPHA.
+		// The HUD panel is translucent, so the blit below depends on this.
+		rlSetBlendFactorsSeparate(
+			RL_SRC_ALPHA, RL_ONE_MINUS_SRC_ALPHA,
+			RL_ONE, RL_ONE_MINUS_SRC_ALPHA,
+			RL_FUNC_ADD, RL_FUNC_ADD);
+		BeginBlendMode(BLEND_CUSTOM_SEPARATE);
 		g_ResourceManager->Draw();
 		g_StateMachine->Draw();
 		g_ScriptingSystem->Draw();
 		g_InputSystem->Draw();
 		DrawMouseCursor(true);
+		EndBlendMode();
 		EndTextureMode();
 
-		BeginDrawing();
-		ClearBackground(BLACK);
+		BeginBlendMode(BLEND_ALPHA_PREMULTIPLY);
 		DrawTexturePro(m_renderTarget.texture,
 			{ 0, 0, m_RenderWidth, -m_RenderHeight },
 			{ 0, 0, m_ScreenWidth, m_ScreenHeight },
 			{ 0, 0 }, 0, WHITE);
-		EndDrawing();
+		EndBlendMode();
 	}
 	else
 	{
-		BeginDrawing();
-		ClearBackground(BLACK);
 		g_ResourceManager->Draw();
 		g_StateMachine->Draw();
 		g_ScriptingSystem->Draw();
 		g_InputSystem->Draw();
 		DrawMouseCursor(false);
-		EndDrawing();
 	}
+
+	EndDrawing();
 }
 
 float Engine::GetInputScale() const

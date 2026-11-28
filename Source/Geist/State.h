@@ -32,6 +32,10 @@ public:
 	virtual void Update() = 0;
 	virtual void Draw() = 0;
 
+	// Window-resolution pass, drawn before the virtual-resolution UI target.
+	// Menus leave this empty and draw entirely in Draw().
+	virtual void DrawWorld() {}
+
 	virtual void OnEnter() = 0;
 	virtual void OnExit() = 0;
 	bool GetIsDead() { return m_IsDead; }

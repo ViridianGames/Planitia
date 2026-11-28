@@ -765,10 +765,14 @@ void Terrain::MarkCellsTouchingVertex(int vx, int vz)
 bool Terrain::FlattenToward(int cellX, int cellZ, float targetHeight, float step)
 {
 	bool changed = false;
-	for (int i = cellX; i <= cellX + 1; ++i)
+	// 2x2 cells: the cell under the cursor plus the next cell in +X and +Z.
+	for (int i = cellX; i <= cellX + 2; ++i)
 	{
-		for (int j = cellZ; j <= cellZ + 1; ++j)
+		for (int j = cellZ; j <= cellZ + 2; ++j)
 		{
+			if (i < 0 || j < 0 || i >= m_VertexWidth || j >= m_VertexHeight)
+				continue;
+
 			float target = targetHeight;
 			if (i == 0 || j == 0 || i == m_CellWidth || j == m_CellHeight)
 				target = 0.0f;
@@ -791,7 +795,14 @@ bool Terrain::FlattenToward(int cellX, int cellZ, float targetHeight, float step
 		}
 	}
 	if (changed)
-		ScrubTerrainCell(cellX, cellZ);
+	{
+		// Scrub the 2x2 and the cells that share its outer vertices.
+		for (int x = cellX; x <= cellX + 1; ++x)
+		{
+			for (int z = cellZ; z <= cellZ + 1; ++z)
+				ScrubTerrainCell(x, z);
+		}
+	}
 	return changed;
 }
 

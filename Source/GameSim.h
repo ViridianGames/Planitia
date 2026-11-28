@@ -37,6 +37,9 @@ public:
 	bool MatchOver() const { return m_MatchOver; }
 	int WinnerSlot() const { return m_WinnerSlot; } // -1 if none / draw
 
+	// False after Armageddon: no general moves and no new soldiers. God powers still cast.
+	bool UnitsControllable() const { return !m_ArmageddonUnleashed; }
+
 	const std::unordered_map<int, Unit>& Units() const { return m_Units; }
 
 	// Powers / army (will move behind lockstep command queue).
@@ -55,6 +58,9 @@ private:
 	void UpdateWalker(Unit& unit, float tickDt);
 	void UpdateVillage(Unit& village);
 	void UpdateFxUnit(Unit& unit, float tickDt);
+	void UpdateMeteor(Unit& unit, float tickDt);
+	void UpdateFighter(Unit& unit, float tickDt);
+	void TickStatus(Unit& unit);
 	void MoveToward(Unit& unit, float tickDt);
 	void ApplyAirPhysics(Unit& unit, float tickDt);
 	void TossWalkersInRadius(float x, float z, float radius);
@@ -67,9 +73,17 @@ private:
 	void RecountPopulation();
 	float GroundY(float x, float z) const;
 	bool ChargeMana(Player& player, PlayerAction action);
+	void ApplyDamage(Unit& target, float damage, const Unit* attacker);
 	void DamageEnemiesInRadius(int casterTeam, float x, float z, float radius, float damage);
+	void DamageAllInRadius(float x, float z, float radius, float damage, const Unit* attacker);
 	void HealFriendliesInRadius(int team, float x, float z, float radius, float amount);
 	void ScatterUnitsInRadius(float x, float z, float radius, float strength);
+	void TossUnitsInRadius(float x, float z, float radius);
+	void DestroyVillagesInRadius(float x, float z, float radius);
+	void EndHypnotize(Unit& unit);
+	void MoveArmyMembership(Unit& unit, int newTeam);
+	bool TrySpawnHero(int playerSlot, float x, float z);
+	bool TryArmageddon(int playerSlot);
 	int SpawnFx(UnitType type, int team, float x, float z, int lifeTicks);
 	bool ConvertWalkerToMilitary(UnitType type, int playerSlot);
 	void RefreshGeneralSpeed(int playerSlot);
@@ -87,7 +101,7 @@ private:
 	bool TrySpawnDaughterVillage(Unit& village);
 	int CountTeamWalkers(int team) const;
 	int CountTeamPopulation(int team) const;
-	int CountTeamSurvivors(int team) const; // walkers + military (incl. general)
+	int CountTeamSurvivors(int team) const; // walkers + military + hero (incl. general)
 	int CellX(const Unit& u) const { return static_cast<int>(u.m_Pos.x); }
 	int CellZ(const Unit& u) const { return static_cast<int>(u.m_Pos.z); }
 
@@ -99,6 +113,7 @@ private:
 	float m_TickAccumulator = 0.0f;
 	bool m_Started = false;
 	bool m_MatchOver = false;
+	bool m_ArmageddonUnleashed = false;
 	int m_WinnerSlot = -1;
 	unsigned int m_MapSeed = 0;
 };

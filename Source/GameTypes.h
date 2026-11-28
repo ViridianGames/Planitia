@@ -17,10 +17,15 @@ enum class UnitType : uint8_t
 	General,
 	Village,
 	Arrow,
-	// FX / powers (later)
+	// FX / powers
 	Lightning,
 	Flamestrike,
 	Earthquake,
+	Flamering,
+	Volcano,
+	Tornado,
+	Meteor,
+	Hero,
 	Count
 };
 
@@ -53,6 +58,19 @@ enum class PlayerAction : uint8_t
 	CreateBarbarian,
 	CreateWarrior,
 	MoveGeneral,
+	// Appended so existing lockstep/replay action bytes stay valid.
+	Oakskin,
+	Flamering,
+	Celerity,
+	Cleanse,
+	Bloodlust,
+	Tornado,
+	Hypnotize,
+	Meteor,
+	Plague,
+	Hero,
+	Armageddon,
+	Volcano,
 	Count
 };
 
@@ -80,7 +98,23 @@ inline float ManaCostFor(PlayerAction action)
 
 	// Tier 4 — heavy
 	case PlayerAction::Flamestrike: return 45.0f;
+	case PlayerAction::Flamering: return 50.0f;
+	case PlayerAction::Plague: return 48.0f;
+	case PlayerAction::Tornado: return 55.0f;
+	case PlayerAction::Volcano: return 60.0f;
+	case PlayerAction::Meteor: return 70.0f;
 	case PlayerAction::Swamp: return 90.0f;
+
+	// Tier 5 — fight-enders. Armageddon takes a full bar (m_ManaMax is 100).
+	case PlayerAction::Hero: return 80.0f;
+	case PlayerAction::Armageddon: return 100.0f;
+
+	// Buffs
+	case PlayerAction::Celerity: return 8.0f;
+	case PlayerAction::Cleanse: return 16.0f;
+	case PlayerAction::Oakskin:
+	case PlayerAction::Bloodlust: return 22.0f;
+	case PlayerAction::Hypnotize: return 40.0f;
 
 	case PlayerAction::CreateArcher:
 	case PlayerAction::CreateBarbarian:
@@ -102,6 +136,18 @@ inline const char* PlayerActionName(PlayerAction action)
 	case PlayerAction::Flamestrike: return "Flamestrike";
 	case PlayerAction::Earthquake: return "Earthquake";
 	case PlayerAction::HealingLight: return "Healing Rain";
+	case PlayerAction::Oakskin: return "Oakskin";
+	case PlayerAction::Flamering: return "Flamering";
+	case PlayerAction::Celerity: return "Celerity";
+	case PlayerAction::Cleanse: return "Cleanse";
+	case PlayerAction::Bloodlust: return "Bloodlust";
+	case PlayerAction::Tornado: return "Tornado";
+	case PlayerAction::Hypnotize: return "Hypnotize";
+	case PlayerAction::Meteor: return "Meteor";
+	case PlayerAction::Plague: return "Plague";
+	case PlayerAction::Hero: return "Hero";
+	case PlayerAction::Armageddon: return "Armageddon";
+	case PlayerAction::Volcano: return "Volcano";
 	case PlayerAction::CreateArcher: return "Archer";
 	case PlayerAction::CreateBarbarian: return "Barbarian";
 	case PlayerAction::CreateWarrior: return "Swordsman";

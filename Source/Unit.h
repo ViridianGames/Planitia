@@ -33,6 +33,17 @@ struct Unit
 	int m_JobTimer = 0;   // ticks remaining on current work step
 	int m_EatTimer = 150; // ticks until this walker eats from the village bucket
 	int m_LifetimeTicks = 0; // FX powers (lightning/flamestrike/...) die when this hits 0
+	float m_VelX = 0.0f;
+	float m_VelZ = 0.0f;
+
+	// Status ticks. 0 means the effect is off. Hero ignores Oakskin and Bloodlust.
+	int m_OakskinTicks = 0;
+	int m_CelerityTicks = 0;
+	int m_BloodlustTicks = 0;
+	int m_PlagueTicks = 0;
+	int m_HypnotizeTicks = 0;
+	int m_HomeTeam = -1; // team to restore when Hypnotize ends
+	bool m_Armageddon = false; // hunts the nearest enemy; does not follow the general
 	UnitState m_NextState = UnitState::Idle; // state to enter when Move arrives
 	bool m_CarryFood = false;
 	int m_FoodCarried = 0; // amount delivered on SupplyFood (blessed = 2x)
@@ -49,7 +60,11 @@ struct Unit
 	{
 		return m_Type == UnitType::Lightning
 			|| m_Type == UnitType::Flamestrike
-			|| m_Type == UnitType::Earthquake;
+			|| m_Type == UnitType::Earthquake
+			|| m_Type == UnitType::Flamering
+			|| m_Type == UnitType::Volcano
+			|| m_Type == UnitType::Tornado
+			|| m_Type == UnitType::Meteor;
 	}
 
 	bool IsAlive() const { return m_State != UnitState::Dead && m_HitPoints > 0.0f; }

@@ -166,7 +166,8 @@ void MainState::Update()
 			const int cz = static_cast<int>(m_TerrainHit.z);
 			if (powersTab)
 				g_Lockstep.SubmitLocalAction(power, cx, cz);
-			else if (unitsTab && m_Hud.GetSelectedUnitAction() == PlayerAction::MoveGeneral)
+			else if (unitsTab && g_Sim.UnitsControllable()
+				&& m_Hud.GetSelectedUnitAction() == PlayerAction::MoveGeneral)
 				g_Lockstep.SubmitLocalAction(PlayerAction::MoveGeneral, cx, cz);
 		}
 	}
@@ -228,16 +229,17 @@ void MainState::Update()
 	m_Hud.SetMinimapCamera(m_LookAt.x, m_LookAt.z, m_CameraAngle);
 }
 
-void MainState::Draw()
+void MainState::DrawWorld()
 {
 	ClearBackground(Color{ 24, 40, 64, 255 });
 
 	BeginMode3D(m_Camera);
 	// The default 0.01..1000 range cannot separate the water sheet from the beach
-	// until the camera is close. Same near/far as GetTerrainMouseRay.
-	const float aspect = (g_Engine != nullptr && g_Engine->m_RenderHeight > 0.0f)
-		? g_Engine->m_RenderWidth / g_Engine->m_RenderHeight
-		: static_cast<float>(GetScreenWidth()) / static_cast<float>(std::max(GetScreenHeight(), 1));
+	// until the camera is close. Same near/far and window size as GetTerrainMouseRay.
+	int viewW = 0;
+	int viewH = 1;
+	GetWorldViewSize(viewW, viewH);
+	const float aspect = static_cast<float>(viewW) / static_cast<float>(viewH);
 	rlSetMatrixProjection(MatrixPerspective(
 		static_cast<double>(m_Camera.fovy) * DEG2RAD,
 		static_cast<double>(aspect),
@@ -260,7 +262,10 @@ void MainState::Draw()
 	}
 	rlEnableBackfaceCulling();
 	EndMode3D();
+}
 
+void MainState::Draw()
+{
 	m_Hud.Draw();
 
 	DrawConsole();

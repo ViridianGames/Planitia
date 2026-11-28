@@ -113,24 +113,24 @@ namespace
 		{ "Flamestrike", true, kIconBlock, kIconBlock, PlayerAction::Flamestrike },
 		// Row 1
 		{ "Lightning", true, 0, kIconBlock * 2, PlayerAction::Lightning },
-		{ "Lightning Storm", false, kIconBlock, kIconBlock * 2, PlayerAction::Flatten },
+		{ "Tornado", true, kIconBlock, kIconBlock * 2, PlayerAction::Tornado },
 		{ "Bless Land", true, 0, kIconBlock * 3, PlayerAction::Bless },
 		{ "Swamp", true, kIconBlock, kIconBlock * 3, PlayerAction::Swamp },
 		// Row 2
-		{ "Volcano", false, 0, kIconBlock * 4, PlayerAction::Flatten },
-		{ "Meteor", false, kIconBlock, kIconBlock * 4, PlayerAction::Flatten },
+		{ "Volcano", true, 0, kIconBlock * 4, PlayerAction::Volcano },
+		{ "Meteor", true, kIconBlock, kIconBlock * 4, PlayerAction::Meteor },
 		{ "Healing Rain", true, 0, kIconBlock * 5, PlayerAction::HealingLight },
-		{ "Golem", false, kIconBlock, kIconBlock * 5, PlayerAction::Flatten },
+		{ "Hero", true, kIconBlock, kIconBlock * 5, PlayerAction::Hero },
 		// Row 3
-		{ "Armageddon", false, 0, kIconBlock * 6, PlayerAction::Flatten },
-		{ "", false, -1, -1, PlayerAction::Flatten },
-		{ "", false, -1, -1, PlayerAction::Flatten },
-		{ "", false, -1, -1, PlayerAction::Flatten },
-		// Row 4 (empty placeholders to preview 4x5 layout)
-		{ "", false, -1, -1, PlayerAction::Flatten },
-		{ "", false, -1, -1, PlayerAction::Flatten },
-		{ "", false, -1, -1, PlayerAction::Flatten },
-		{ "", false, -1, -1, PlayerAction::Flatten },
+		{ "Armageddon", true, 0, kIconBlock * 6, PlayerAction::Armageddon },
+		{ "Oakskin", true, -1, -1, PlayerAction::Oakskin },
+		{ "Flamering", true, -1, -1, PlayerAction::Flamering },
+		{ "Celerity", true, -1, -1, PlayerAction::Celerity },
+		// Row 4 — no icon art yet; the tooltip carries the name.
+		{ "Cleanse", true, -1, -1, PlayerAction::Cleanse },
+		{ "Bloodlust", true, -1, -1, PlayerAction::Bloodlust },
+		{ "Hypnotize", true, -1, -1, PlayerAction::Hypnotize },
+		{ "Plague", true, -1, -1, PlayerAction::Plague },
 	};
 	static_assert(sizeof(kPowers) / sizeof(kPowers[0]) == kPowerCols * kPowerRows,
 		"Power grid must be 4x5");
@@ -418,6 +418,8 @@ void MainHud::Update()
 	}
 	else if (m_ActiveTab == Tab::Units)
 	{
+		if (!g_Sim.UnitsControllable())
+			return;
 		for (int i = 0; i < kUnitCount; ++i)
 		{
 			if (CheckCollisionPointRec(mouse, UnitSlotRect(content, i)) && kUnits[i].available)
@@ -582,6 +584,22 @@ void MainHud::DrawPowersTab(float x, float y, float width, float height)
 			};
 			DrawTexturePro(*m_IconsTex, src, dst, Vector2{ 0, 0 }, 0.0f, WHITE);
 		}
+		else if (g_smallFont && kPowers[i].name[0] != '\0')
+		{
+			// Powers that do not have a tile yet. Three letters until the icon exists.
+			char tag[4] = { 0, 0, 0, 0 };
+			for (int c = 0; c < 3 && kPowers[i].name[c] != '\0'; ++c)
+				tag[c] = kPowers[i].name[c];
+			const float fs = static_cast<float>(g_smallFont->baseSize);
+			const Vector2 dim = MeasureTextEx(*g_smallFont, tag, fs, 1);
+			DrawOutlinedText(
+				g_smallFont,
+				tag,
+				{ r.x + (r.width - dim.x) * 0.5f, r.y + (r.height - dim.y) * 0.5f },
+				fs,
+				1,
+				canCast ? WHITE : Color{ 140, 140, 150, 255 });
+		}
 
 		// Draw selection/hover chrome AFTER the icon so a full-cell sprite can't cover it.
 		Color border = Color{ 90, 100, 120, 255 };
@@ -604,20 +622,22 @@ void MainHud::DrawUnitsTab(float x, float y, float width, float height)
 	const Rectangle content{ x, y, width, height };
 	if (g_smallFont)
 	{
+		const bool orders = g_Sim.UnitsControllable();
 		DrawOutlinedText(
 			g_smallFont,
-			"Convert walker at General:",
+			orders ? "Convert walker at General:" : "Units are on their own.",
 			{ x + kPad, y + 2.0f },
 			static_cast<float>(g_smallFont->baseSize),
 			1,
-			Color{ 180, 190, 200, 255 });
+			orders ? Color{ 180, 190, 200, 255 } : Color{ 180, 120, 110, 255 });
 	}
 
+	const bool orders = g_Sim.UnitsControllable();
 	for (int i = 0; i < kUnitCount; ++i)
 	{
 		const Rectangle r = UnitSlotRect(content, i);
 		const bool selected = (m_SelectedUnitCreate == i);
-		const bool avail = kUnits[i].available;
+		const bool avail = kUnits[i].available && orders;
 		Color bg = avail ? Color{ 40, 55, 75, 255 } : Color{ 30, 30, 35, 255 };
 		if (selected && avail)
 			bg = Color{ 70, 100, 70, 255 };

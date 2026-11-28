@@ -90,6 +90,7 @@ public:
 	void ScrubTerrainCell(int cellX, int cellZ);
 
 	// God-power style terrain edits (step toward target; returns true if changed).
+	// Flatten covers a 2x2 of cells starting at the clicked cell.
 	bool FlattenToward(int cellX, int cellZ, float targetHeight, float step = 0.1f);
 	bool RaiseArea(int cellX, int cellZ, float step = 0.1f);
 	bool LowerArea(int cellX, int cellZ, float step = 0.1f);

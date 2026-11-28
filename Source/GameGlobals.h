@@ -63,12 +63,15 @@ inline int g_alphaDiscardCutoffLoc = -1;
 // Map window mouse pixels -> virtual render pixels (same stretch as DrawTexturePro).
 Vector2 GetScaledMousePosition();
 
-// Unproject using render WxH so the ray matches BeginMode3D into the virtual RT.
+// Window framebuffer the 3D view is drawn into. UI stays on the virtual target.
+void GetWorldViewSize(int& width, int& height);
+
+// Unproject in window pixels so the ray matches DrawWorld's projection.
 // Planitia's bundled raylib lacks GetScreenToWorldRayEx; this is the local equivalent.
 Ray GetTerrainMouseRay(const Camera3D& camera);
 
-// Raylib's built-in projection is near 0.01, far 1000. MainState replaces it
-// with these after BeginMode3D, and the mouse ray uses the same pair.
+// Raylib's built-in projection is near 0.01, far 1000. MainState::DrawWorld
+// replaces it with these after BeginMode3D, and the mouse ray uses the same pair.
 // Near stays inside the closest zoom; far still reaches the far map corner.
 constexpr double kViewNear = 1.0;
 constexpr double kViewFar = 400.0;

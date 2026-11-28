@@ -56,6 +56,27 @@ void StateMachine::Update()
 	m_StateMap[get<0>(m_StateStack[0])]->Update();
 }
 
+void StateMachine::DrawWorld()
+{
+	if (m_StateStack.empty())
+	{
+		return;
+	}
+
+	State* topState = m_StateMap[get<0>(m_StateStack[0])];
+	if (topState->m_RenderStack)
+	{
+		for (auto i = m_StateStack.rbegin(); i != m_StateStack.rend(); ++i)
+		{
+			m_StateMap[get<0>(*i)]->DrawWorld();
+		}
+	}
+	else
+	{
+		topState->DrawWorld();
+	}
+}
+
 void StateMachine::Draw()
 {
 	// Check if the topmost state wants to render the stack below it
